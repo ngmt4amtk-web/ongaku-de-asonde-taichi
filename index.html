@@ -211,6 +211,12 @@ body.adult .glabel b.adultOnly{display:block}
 #scorePanel.hide{display:none}
 #scorePanel .btnRow>*{flex:1 1 40%}
 #scorePanel .btnRow.three>*{flex:1 1 28%;font-size:20px;padding:12px 4px}
+/* ---- 曲のタイトル ---- */
+.titleBox{margin:12px 0 14px}
+.titleLabel{display:block;font-size:18px;color:#6b6288;margin:0 0 4px}
+.titleInput{display:block;width:100%;font-family:inherit;font-size:20px;line-height:1.4;color:#3A3350;background:#fff;border:2px solid #E9E3F5;border-radius:14px;min-height:56px;padding:10px 14px;-webkit-appearance:none;appearance:none}
+.titleInput:focus{outline:none;border-color:#C9BFE0}
+.titleInput::placeholder{color:#9b93b4}
 </style>
 </head>
 <body>
@@ -232,6 +238,10 @@ body.adult .glabel b.adultOnly{display:block}
     <h1>おんがくで あそんでみた</h1>
     <p class="lead">きぶんを えらんで、音を おくだけ。<br>きみの <ruby>曲<rt>きょく</rt></ruby>が できるよ</p>
 
+    <div class="titleBox">
+      <label class="titleLabel" for="titleStart"><ruby>曲<rt>きょく</rt></ruby>の タイトル</label>
+      <input class="titleInput" id="titleStart" type="text" maxlength="30" placeholder="あとで つけても いいよ" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+    </div>
     <button class="big" id="startBtn">はじめる ▶</button>
 
     <div class="card">
@@ -326,6 +336,10 @@ body.adult .glabel b.adultOnly{display:block}
   <section class="screen" id="s4">
     <div class="doneTitle" id="doneTitle">できた！ きみの <ruby>曲<rt>きょく</rt></ruby></div>
     <p class="doneSub" id="doneSub">☀️ あかるい <ruby>曲<rt>きょく</rt></ruby> #1</p>
+    <div class="titleBox">
+      <label class="titleLabel" for="titleDone"><ruby>曲<rt>きょく</rt></ruby>の タイトル</label>
+      <input class="titleInput" id="titleDone" type="text" maxlength="30" placeholder="つけると がくふにも のるよ" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+    </div>
 
     <button class="big" id="playDone">▶ さいせい</button>
 
@@ -833,6 +847,35 @@ function moodObj(id){
    2. 保存（localStorage）— 使えなくてもページは動く
    ============================================================ */
 var STORE_KEY = 'ongaku-kids-v1';
+var TITLE_MAX = 30;
+
+/* ---- 曲のタイトル（みじかく・1行に そろえる） ---- */
+function cleanTitle(v){
+  if(typeof v !== 'string') return '';
+  var s = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+  /* かたわれの 文字（対に なっていない 代理ペア）を はずす */
+  var a = Array.from(s).filter(function(c){
+    return !(c.length === 1 && c.charCodeAt(0) >= 0xD800 && c.charCodeAt(0) <= 0xDFFF);
+  }).slice(0, TITLE_MAX);
+  /* 文字数の 上限で 絵文字が とちゅうで 切れた ときの のこりを はずす
+     （おわりの つなぎ文字 U+200D と、1つだけ のこった 国旗の 文字） */
+  for(;;){
+    var last = a.length ? a[a.length - 1] : '';
+    if(last === '‍'){ a.pop(); continue; }
+    var ri = 0;
+    for(var i = a.length - 1; i >= 0; i--){
+      var cp = a[i].codePointAt(0);
+      if(cp >= 0x1F1E6 && cp <= 0x1F1FF){ ri++; } else { break; }
+    }
+    if(ri % 2 === 1){ a.pop(); continue; }
+    break;
+  }
+  return a.join('').trim();
+}
+function escHtml(s){
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
 /* ---- 保存データの 検査（古い形・こわれた データでも 起動できるように） ---- */
 function fixLen(v){ return (Number.isInteger(v) && v >= 1 && v <= 16) ? v : 1; }
@@ -889,7 +932,7 @@ function sanitizeSong(raw){
   var seq = (typeof raw.seq === 'number' && isFinite(raw.seq)) ? raw.seq : 0;
   var t = (typeof raw.t === 'number' && isFinite(raw.t)) ? raw.t : 0;
   return { id: id, seq: seq, mood: mid, chords: chords, words: words,
-           tempo: tempo, notes: notes, mode: mode, t: t };
+           tempo: tempo, notes: notes, mode: mode, t: t, title: cleanTitle(raw.title) };
 }
 
 function loadStore(){
@@ -937,6 +980,8 @@ var state = {
   scoreHands: 'both',      // 'both' | 'rh' | 'lh'
   scoreKana: true,         // ドレミの よみかた
   seq: 0,                  // 曲の通し番号
+  title: '',               // 曲の タイトル
+  savedId: '',             // とっておいた 曲の id
   history: { chords: [], notes: [] }   // undo用（画面ごとに 分ける・各50）
 };
 
@@ -1368,6 +1413,13 @@ document.getElementById('startBtn').addEventListener('click', function(){
   show(1);
 });
 
+function songLabelHtml(song){
+  var m = moodObj(song.mood || MOODS[0].id);
+  var t = cleanTitle(song.title);
+  if(t){ return m.emoji + ' ' + escHtml(t); }
+  return m.emoji + ' ' + m.name + ' <ruby>曲<rt>きょく</rt></ruby> #' + song.seq;
+}
+
 function renderSaved(){
   var box = document.getElementById('savedBox');
   box.innerHTML = '';
@@ -1378,11 +1430,10 @@ function renderSaved(){
   box.appendChild(h);
 
   store.songs.slice().reverse().forEach(function(song){
-    var m = moodObj(song.mood);
     var row = document.createElement('div');
     row.className = 'songItem';
 
-    var title = m.emoji + ' ' + m.name + ' <ruby>曲<rt>きょく</rt></ruby> #' + song.seq;
+    var title = songLabelHtml(song);
 
     var open = document.createElement('button');
     open.className = 'open';
@@ -1421,6 +1472,8 @@ function loadSong(song){
   state.noteLen = 1;
   state.notes = copyNotes(s.notes);
   state.seq = s.seq;
+  state.title = s.title;
+  state.savedId = s.id;
   state.half = 0;
   state.restMode = false;
   state.history = { chords: [], notes: [] };
@@ -1916,8 +1969,8 @@ function enterDone(){
     state.seq = store.seq;
     saveStore();
   }
-  var m = moodObj(state.mood || MOODS[0].id);
-  document.getElementById('doneSub').innerHTML = m.emoji + ' ' + m.name + ' <ruby>曲<rt>きょく</rt></ruby> #' + state.seq;
+  refreshDoneLabel();
+  syncTitleInputs();
   document.getElementById('saveMsg').textContent = '';
   document.getElementById('wavMsg').textContent = '';
   var scP = document.getElementById('scorePanel');
@@ -1956,12 +2009,74 @@ document.getElementById('loopBtn').addEventListener('click', function(){
   syncLoop();
 });
 
+/* ---- 曲のタイトルの 入力（はじめの 画面と できた 画面で 同じ タイトルを つかう） ---- */
+var titleInputs = [document.getElementById('titleStart'), document.getElementById('titleDone')];
+
+function syncTitleInputs(skip){
+  titleInputs.forEach(function(el){
+    if(el !== skip && el.value !== state.title){ el.value = state.title; }
+  });
+}
+
+function refreshDoneLabel(){
+  document.getElementById('doneSub').innerHTML =
+    songLabelHtml({ mood: state.mood, seq: state.seq, title: state.title });
+}
+
+/* とっておいた 曲なら、のこっている ほうの タイトルも なおす（同じ 曲を ふやさない） */
+function storeSavedTitle(){
+  if(!state.savedId){ return; }
+  for(var i = 0; i < store.songs.length; i++){
+    if(store.songs[i].id === state.savedId){
+      store.songs[i].title = cleanTitle(state.title);
+      saveStore();
+      return;
+    }
+  }
+}
+
+titleInputs.forEach(function(el){
+  el.addEventListener('input', function(){
+    state.title = el.value;
+    syncTitleInputs(el);
+    storeSavedTitle();
+    if(state.step === 4){
+      refreshDoneLabel();
+      if(scoreIsOpen()){ drawScoreNow(); }
+    }
+  });
+  /* 入力を おえたら、欄の 文字も 楽譜と 同じ 形に そろえる */
+  el.addEventListener('compositionstart', function(){ el._composing = true; });
+  el.addEventListener('compositionend', function(){ el._composing = false; });
+  el.addEventListener('change', function(){
+    if(el._composing){ return; }   // 日本語の 変換中は さわらない
+    var c = cleanTitle(el.value);
+    if(c !== el.value){
+      el.value = c;
+      state.title = c;
+      syncTitleInputs(el);
+      storeSavedTitle();
+      if(state.step === 4){
+        refreshDoneLabel();
+        if(scoreIsOpen()){ drawScoreNow(); }
+      }
+    }
+  });
+  el.addEventListener('keydown', function(e){
+    if(e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){
+      e.preventDefault();
+      el.blur();
+    }
+  });
+});
+
 document.getElementById('saveBtn').addEventListener('click', function(){
   var msg = document.getElementById('saveMsg');
   var m = moodObj(state.mood || MOODS[0].id);
   var song = {
     id: 'k' + Date.now(),
     seq: state.seq,
+    title: cleanTitle(state.title),
     mood: (state.mood || 'akarui'),
     chords: state.chords.slice(),
     words: state.words.slice(),
@@ -1973,6 +2088,7 @@ document.getElementById('saveBtn').addEventListener('click', function(){
   var ok = true;
   if(store.songs.length >= 10){ store.songs.shift(); }
   store.songs.push(song);
+  state.savedId = song.id;
   ok = saveStore();
   if(ok){
     msg.innerHTML = 'この きかいに とっておいたよ（はじめの がめんの「まえに つくった <ruby>曲<rt>きょく</rt></ruby>」に のこるよ）';
@@ -1983,6 +2099,7 @@ document.getElementById('saveBtn').addEventListener('click', function(){
 
 document.getElementById('editBtn').addEventListener('click', function(){
   stopPlayback();
+  state.savedId = '';   // なおしたら 別の 曲。とっておいた 曲の タイトルは かえない
   show(3);
 });
 document.getElementById('newBtn').addEventListener('click', function(){
@@ -2000,6 +2117,9 @@ function resetAll(){
   state.notes = new Array(16).fill(null);
   state.history = { chords: [], notes: [] };
   state.seq = 0;
+  state.title = '';
+  state.savedId = '';
+  syncTitleInputs();
   state.half = 0;
   state.loop = false;
   state.restMode = false;
@@ -2598,8 +2718,18 @@ function drawScore(ctx, W, H, model, meta){
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = INK;
-  ctx.font = '700 ' + (2.6 * sp).toFixed(2) + 'px ' + FONT;
-  if(meta.title){ ctx.fillText(meta.title, W / 2, 6.5 * sp); }
+  var titleSize = 2.6 * sp;
+  ctx.font = '700 ' + titleSize.toFixed(2) + 'px ' + FONT;
+  if(meta.title){
+    /* 長い タイトルは 文字を 小さくして 1行に おさめる */
+    var titleMaxW = W - 8 * sp;
+    var titleW = ctx.measureText(meta.title).width;
+    if(titleW > titleMaxW){
+      titleSize = titleSize * titleMaxW / titleW;
+      ctx.font = '700 ' + titleSize.toFixed(2) + 'px ' + FONT;
+    }
+    ctx.fillText(meta.title, W / 2, 6.5 * sp);
+  }
 
   /* はやさ ♩ = bpm */
   ctx.font = '400 ' + (1.5 * sp).toFixed(2) + 'px ' + FONT;
@@ -3089,8 +3219,18 @@ var kanaBtnEl = document.getElementById('kanaBtn');
 function scoreIsOpen(){ return !scorePanelEl.classList.contains('hide'); }
 
 function scoreTitleText(){
+  var t = cleanTitle(state.title);
+  if(t){ return t; }
   var m = moodObj(state.mood || MOODS[0].id);
   return m.emoji + ' ' + m.name + ' きょく #' + state.seq;
+}
+
+function scoreFileName(){
+  /* ファイル名では 見えない つなぎ文字を はずす（ブラウザが _ に 置きかえるため） */
+  var t = cleanTitle(state.title).replace(/[​-‏⁠︎️]/g, '')
+            .replace(/[\\\/:*?"<>|]+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '');
+  if(t){ return t + '_がくふ.pdf'; }
+  return 'おんがくで あそんでみた_' + stamp() + '_がくふ.pdf';
 }
 
 function scoreModelNow(){
@@ -3201,7 +3341,7 @@ scoreSaveEl.addEventListener('click', function(){
       var bytes = new Uint8Array(bin.length);
       for(var i = 0; i < bin.length; i++){ bytes[i] = bin.charCodeAt(i); }
       var pdf = jpegToPdf(bytes, off.width, off.height);
-      var name = 'おんがくで あそんでみた_' + stamp() + '_がくふ.pdf';
+      var name = scoreFileName();
       saveBlob(new Blob([pdf], {type: 'application/pdf'}), name);
       msg.textContent = 'がくふを つくったよ（' + name + '）ほぞんした ばしょを みてね';
     }catch(err){

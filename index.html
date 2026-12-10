@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob: data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>おんがくで あそんでみた</title>
+<title>おんがくで あそんでみた たいちくんver</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{min-height:100%;background:#F6F0FF}
@@ -235,7 +235,7 @@ body.adult .glabel b.adultOnly{display:block}
 
   <!-- ===== 0. はじめ ===== -->
   <section class="screen on" id="s0">
-    <h1>おんがくで あそんでみた</h1>
+    <h1>おんがくで あそんでみた<br><small style="font-size:0.55em;font-weight:normal">たいちくんver</small></h1>
     <p class="lead">きぶんを えらんで、音を おくだけ。<br>きみの <ruby>曲<rt>きょく</rt></ruby>が できるよ</p>
 
     <div class="titleBox">
@@ -846,7 +846,7 @@ function moodObj(id){
 /* ============================================================
    2. 保存（localStorage）— 使えなくてもページは動く
    ============================================================ */
-var STORE_KEY = 'ongaku-kids-v1';
+var STORE_KEY = 'ongaku-kids-taichi-v1';
 var TITLE_MAX = 30;
 
 /* ---- 曲のタイトル（みじかく・1行に そろえる） ---- */
@@ -1781,6 +1781,20 @@ function placeNoteIn(arr, c, row, len){
   for(var k = c + 1; k < c + len; k++){ arr[k] = null; }
   arr[c] = { row: row, len: len };
 }
+var MAX_SAME = 2;
+function maxSameRun(arr){
+  var last, run = 0, max = 0;
+  for(var i = 0; i < 16; i++){
+    var n = arr[i];
+    if(!n || n.rest || typeof n.row !== 'number') continue;
+    run = n.row === last ? run + 1 : 1;
+    last = n.row;
+    max = Math.max(max, run);
+  }
+  return max;
+}
+function breaksSameRule(after){ return maxSameRun(after) > MAX_SAME; }
+
 function cutBandsBefore(c){ cutBandsBeforeIn(state.notes, c); }
 
 function placeNote(c, row, len){
@@ -1792,9 +1806,18 @@ function placeRest(c){
   state.notes[c] = { rest: true };
 }
 
+function rejectSameRule(c, r, message){
+  flashHint(message);
+  var nb = document.querySelector('.cell[data-col="' + c + '"][data-row="' + r + '"]');
+  if(nb){ nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); }
+}
 function onCellTap(c, r){
   ctxInit();
+  var after = copyNotes(state.notes);
   if(state.restMode){
+    cutBandsBeforeIn(after, c);
+    after[c] = {rest:true};
+    if(breaksSameRule(after)){ rejectSameRule(c, r, 'おなじ 音は 2こ まで！ ちがう 音に してみよう'); return; }
     pushHistory('notes');
     placeRest(c);
     afterNoteChange();
@@ -1802,6 +1825,8 @@ function onCellTap(c, r){
   }
   var cur = state.notes[c];
   if(cur && !cur.rest && cur.row === r){
+    after[c] = null;
+    if(breaksSameRule(after)){ rejectSameRule(c, r, 'けすと おなじ 音が 3こ つづいちゃうよ'); return; }
     pushHistory('notes');
     state.notes[c] = null;
     afterNoteChange();
@@ -1813,8 +1838,10 @@ function onCellTap(c, r){
     if(nb){ nb.classList.remove('nope'); void nb.offsetWidth; nb.classList.add('nope'); }
     return;
   }
-  pushHistory('notes');
   var len = (state.mode === 'jikkuri') ? state.noteLen : 1;
+  placeNoteIn(after, c, r, len);
+  if(breaksSameRule(after)){ rejectSameRule(c, r, 'おなじ 音は 2こ まで！ ちがう 音に してみよう'); return; }
+  pushHistory('notes');
   placeNote(c, r, len);
   afterNoteChange();
   previewRow(r);
@@ -1943,7 +1970,15 @@ function autoMelody(){
       }
       var useLen = 1;
       if(len > 1 && beat + len <= bar * 4 + 4 && Math.random() < 0.5){ useLen = len; }
-      placeNoteIn(notes, beat, row, useLen);   // 手で おく ときと 同じ 切り詰め
+      var candidates = [row].concat(goodRows.filter(function(x){ return x !== row; }));
+      if(!(state.fitLock && isGuideBeat(beat))){
+        for(var alt = 0; alt < 8; alt++) if(candidates.indexOf(alt) < 0) candidates.push(alt);
+      }
+      for(var ci = 0; ci < candidates.length; ci++){
+        var trial = copyNotes(notes);
+        placeNoteIn(trial, beat, candidates[ci], useLen);
+        if(!breaksSameRule(trial)){ notes = trial; break; }
+      }
     }
   }
   state.notes = notes;
